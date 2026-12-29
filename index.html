@@ -1,0 +1,89 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no,viewport-fit=cover" />
+  <title>Emberborn</title>
+  <style>
+    :html,body{margin:0;width:100%;height:100%;overflow:hidden;background:#090b0d}
+    body{font-family:Georgia,"Times New Roman",serif;touch-action:none}
+    canvas{display:block;width:100vw;height:100vh;cursor:pointer}
+  </style>
+</head>
+<body><canvas id="game"></canvas>
+<script>
+'use strict';
+const canvas=document.getElementById('game'),ctx=canvas.getContext('2d');
+let W=0,H=0,DPR=1;
+function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}
+addEventListener('resize',resize);resize();
+const rand=a=>Math.random()*a;
+let state='title',score=0,best=+localStorage.getItem('emberborn-best')||0,flame=100,inv=0,shake=0,flash=0;
+let bird={x:W*.28,y:H*.5,vy:0,r:14},boss={x:W*.76,y:H*.5,vy:0,phase:0,pattern:0,t:0,hp:100,hit:0},projectiles=[],embers=[],fog=[];
+for(let i=0;i<30;i++)fog.push({x:rand(1)*W,y:rand(1)*H,r:rand()*60+30,v:rand()*.12+.03,a:rand()*0.18+.03});
+function reset(){score=0;flame=100;bird={x:W*.28,y:H*.5,vy:0,r:14};boss={x:W*.76,y:H*.5,vy:0,phase:0,pattern:0,t:0,hp:100,hit:0};projectiles=[];embers=[];state='play'}
+function flap(){if(state==='title'||state==='dead'||state==='won'){reset();return}bird.vy=-Math.min(440,H*.49)}
+addEventListener('pointerdown',e=>{e.prevent?e.preventDefault():0;flap()},{passive:false});
+addEventListener('keydown',e=>{if([' ','ArrowUp','w','W'].includes(e.key)){e.preventDefault();flap()}});
+function spawnShot(){let dx=bird.x-boss.x,dy=bird.y-boss.y,d=Math.hypot(dx,dy)||1;let speed=180+Math.min(score*5,120);projectiles.push({x:boss.x,y:boss.y,dx:dx/d*speed,dy:dy/d*speed,r:8,life:8})}
+function update(dt){dt=Math.min(dt,.033);if(state==='play'){inv=Math.max(0,inv-dt);bird.vy+=950*dt;bird.y+=bird.vy*dt;bird.y=Math.max(20,bird.y);boss.t+=dt;boss.hit=Math.max(0,boss.hit-dt);boss.phase=1-boss.hp/100;
+  boss.y=H*.5+Math.sin(boss.t*1.7)*H*.16+(boss.phase>.55?Math.sin(boss.t*4)*18:0);
+  boss.x=W*.76+Math.sin(boss.t*.9)*12;
+  let interval=Math.max(.55,1.25-boss.phase*.7);if(boss.t%interval<dt){boss.pattern=(boss.pattern+1)%3;if(boss.pattern===0)spawnShot();if(boss.pattern===1){for(let i=-2;i<=2;i++)projectiles.push({x:boss.x,y:boss.y,dx:-210-i*18,dy:i*52,r:7,life:8})}if(boss.pattern===2){for(let i=0;i<5;i++){let a=Math.random()*Math.PI*2,s=150+rand(80);projectiles.push({x:boss.x,y:boss.y,dx:Math.cos(a)*s,dy:Math.sin(a)*s,r:6,life:7})}}}
+  flame-=dt*4.2;if(flame<=0)die();
+  projectiles.forEach(p=>{p.x+=p.dx*dt;p.y+=p.dy*dt;p.life-=dt;if(Math.hypot(p.x-bird.x,p.y-bird.y)<p.r+bird.r&&inv<=0){flame-=25;inv=.8;shake=12;flash=.25;p.life=0;if(flame<=0)die()}});
+  projectiles=projectiles.filter(p=>p.life>0&&p.x>-30&&p.x<W+30&&p.y>-30&&p.y<H+30);
+  if(Math.random()<.025)embers.push({x:rand()*W,y:H+10,v:rand()*30+15,r:rand()*2+1,a:1});
+  embers.forEach(e=>{e.y-=e.v*dt;e.x+=Math.sin(e.y*.02)*20*dt;e.a-=dt*.08});embers=embers.filter(e=>e.a>0);
+  if(bird.y>H-18||bird.y<18)die();
+ }
+ if(state==='won'||state==='dead'){}
+ shake=Math.max(0,shake-20*dt);flash=Math.max(0,flash-dt);
+}
+function die(){if(state!=='play')return;state='dead';shake=18;if(score>best){best=score;localStorage.setItem('emberborn-best',best)}}
+function victory(){if(state==='play'){state='won';score=Math.max(score,100);if(score>best){best=score;localStorage.setItem('emberborn-best',best)}}}
+function drawBg(t){let g=ctx.createLinearGradient(0,0,0,H);g.addColorStop(0,'#11171a');g.addColorStop(.55,'#15191a');g.addColorStop(1,'#080a0b');ctx.fillStyle=g;ctx.fillRect(0,0,W,H);
+ // stalactites
+ ctx.fillStyle='#090b0c';for(let i=0;i<12;i++){let x=i*W/11;ctx.beginPath();ctx.moveTo(x-38,0);ctx.lineTo(x+38,0);ctx.lineTo(x+(i%3-1)*18,70+(i*23%80));ctx.closePath();ctx.fill()}
+ fog.forEach(f=>{f.x-=f.v*16;f.y+=Math.sin(t*.0003+f.r)*.03;if(f.x<-f.r)f.x=W+f.r;ctx.fillStyle=`rgba(140,160,150,${f.a})`;ctx.beginPath();ctx.arc(f.x,f.y,f.r,0,7);ctx.fill()});
+ // distant cave floor
+ ctx.fillStyle='#0b0d0e';ctx.beginPath();ctx.moveTo(0,H);for(let x=0;x<=W;x+=60)ctx.lineTo(x,H-25-Math.sin(x*.02)*12);ctx.lineTo(W,H);ctx.fill();
+ embers.forEach(e=>{ctx.fillStyle=`rgba(255,140,45,${e.a})`;ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,7);ctx.fill()});
+}
+function drawBoss(){ctx.save();ctx.translate(boss.x,boss.y);if(boss.hit>0)ctx.globalAlpha=.7;
+ // shadow aura
+ let aura=ctx.createRadialGradient(0,0,20,0,0,90);aura.addColorStop(0,'rgba(255,100,35,.22)');aura.addColorStop(1,'rgba(255,70,20,0)');ctx.fillStyle=aura;ctx.beginPath();ctx.arc(0,0,90,0,7);ctx.fill();
+ // horns
+ ctx.fillStyle='#1d2020';ctx.strokeStyle='#555a54';ctx.lineWidth=4;ctx.beginPath();ctx.moveTo(-28,-42);ctx.bezierCurveTo(-70,-90,-88,-35,-52,-15);ctx.stroke();ctx.beginPath();ctx.moveTo(28,-42);ctx.bezierCurveTo(70,-90,88,-35,52,-15);ctx.stroke();
+ // torso / cloak
+ ctx.fillStyle='#1a1c1b';ctx.beginPath();ctx.moveTo(-48,-35);ctx.quadraticCurveTo(-58,20,-78,72);ctx.quadraticCurveTo(-20,48,0,100);ctx.quadraticCurveTo(20,48,78,72);ctx.quadraticCurveTo(58,20,48,-35);ctx.closePath();ctx.fill();ctx.strokeStyle='#343936';ctx.lineWidth=3;ctx.stroke();
+ // helmet
+ ctx.fillStyle='#262927';ctx.beginPath();ctx.ellipse(0,-25,50,48,0,0,7);ctx.fill();ctx.stroke();
+ ctx.fillStyle='#080909';ctx.beginPath();ctx.moveTo(-38,-20);ctx.lineTo(-10,-10);ctx.lineTo(-23,8);ctx.closePath();ctx.fill();ctx.beginPath();ctx.moveTo(38,-20);ctx.lineTo(10,-10);ctx.lineTo(23,8);ctx.closePath();ctx.fill();
+ // eyes
+ ctx.fillStyle='#ffb34d';ctx.shadowColor='#ff5a18';ctx.shadowBlur=16;ctx.beginPath();ctx.arc(-18,-11,4,0,7);ctx.arc(18,-11,4,0,7);ctx.fill();ctx.shadowBlur=0;
+ // sword
+ ctx.save();ctx.rotate(-.5+Math.sin(boss.t*2)*.12);ctx.fillStyle='#777b76';ctx.beginPath();ctx.moveTo(-8,30);ctx.lineTo(10,30);ctx.lineTo(56,125);ctx.lineTo(0,145);ctx.closePath();ctx.fill();ctx.fillStyle='#b47b43';ctx.fillRect(-18,20,36,10);ctx.restore();
+ ctx.restore();
+}
+function drawBird(){ctx.save();ctx.translate(bird.x,bird.y);ctx.rotate(Math.max(-.55,Math.min(.7,bird.vy*.0015)));if(inv>0&&Math.floor(inv*10)%2)ctx.globalAlpha=.35;
+ // small moth-like ember knight
+ ctx.fillStyle='#c8c5b0';ctx.beginPath();ctx.moveTo(-8,-9);ctx.quadraticCurveTo(-38,-30,-30,-2);ctx.quadraticCurveTo(-38,16,-8,9);ctx.closePath();ctx.fill();
+ ctx.fillStyle='#242827';ctx.beginPath();ctx.ellipse(0,0,14,16,0,0,7);ctx.fill();ctx.strokeStyle='#777d73';ctx.lineWidth=2;ctx.stroke();
+ ctx.fillStyle='#d9a14e';ctx.beginPath();ctx.moveTo(-3,-13);ctx.quadraticCurveTo(-14,-38,8,-27);ctx.quadraticCurveTo(18,-18,5,-10);ctx.fill();
+ ctx.fillStyle='#ffbe5b';ctx.shadowColor='#ff7a26';ctx.shadowBlur=12;ctx.beginPath();ctx.arc(7,-1,3,0,7);ctx.fill();ctx.shadowBlur=0;
+ ctx.restore();
+}
+function drawProjectiles(){projectiles.forEach(p=>{ctx.fillStyle='#ff8a28';ctx.shadowColor='#ff5a16';ctx.shadowBlur=14;ctx.beginPath();ctx.arc(p.x,p.y,p.r,0,7);ctx.fill();ctx.shadowBlur=0;ctx.fillStyle='#ffe0a3';ctx.beginPath();ctx.arc(p.x,p.y,p.r*.35,0,7);ctx.fill()});}
+function drawUI(){ctx.fillStyle='rgba(5,6,7,.7)';ctx.fillRect(22,22,210,34);ctx.fillStyle='#272a28';ctx.fillRect(28,28,198,22);ctx.fillStyle=flame>35?'#b85d31':'#b52220';ctx.fillRect(30,30,194*flame/100,18);ctx.fillStyle='#d1c7a4';ctx.font='14px Georgia';ctx.textAlign='left';ctx.fillText('FLAME',78,43);
+ ctx.textAlign='right';ctx.fillStyle='#ddd1ad';ctx.font='20px Georgia';ctx.fillText('BOSS '+Math.max(0,Math.ceil(boss.hp))+'%',W-25,44);
+ ctx.fillStyle='#272a28';ctx.fillRect(W-225,54,200,10);ctx.fillStyle='#9d5a35';ctx.fillRect(W-223,56,196*boss.hp/100,6);
+}
+function drawOverlay(){ctx.save();ctx.textAlign='center';if(state==='title'){ctx.fillStyle='rgba(5,6,7,.42)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#d9ccb0';ctx.font=`${Math.min(58,W*.09)}px Georgia`;ctx.fillText('EMBERBORN',W/2,H*.22);ctx.fillStyle='#9c7b58';ctx.font='16px Georgia';ctx.fillText('THE ASHEN CAVERN',W/2,H*.22+35);ctx.fillStyle='#d8d0b8';ctx.font='20px Georgia';ctx.fillText('Touch / Space / ↑ to flutter',W/2,H*.68);ctx.fillStyle='#9ca397';ctx.font='14px Georgia';ctx.fillText('Survive the Warden. Dodge the embers.',W/2,H*.68+30);ctx.fillStyle='#c79a66';ctx.font='bold 15px Georgia';ctx.fillText('TAKE THE TRIAL',W/2,H*.82)}
+ if(state==='dead'){ctx.fillStyle='rgba(30,4,3,.62)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#c6b99d';ctx.font='38px Georgia';ctx.fillText('YOU HAVE FALLEN',W/2,H*.44);ctx.fillStyle='#9c9b8c';ctx.font='16px Georgia';ctx.fillText('Best flame: '+best+'  •  Touch to rise again',W/2,H*.44+38)}
+ if(state==='won'){ctx.fillStyle='rgba(10,18,14,.68)';ctx.fillRect(0,0,W,H);ctx.fillStyle='#ddd1ad';ctx.font='38px Georgia';ctx.fillText('WARDEN VANQUISHED',W/2,H*.44);ctx.fillStyle='#b89a67';ctx.font='16px Georgia';ctx.fillText('The cavern remembers your flame',W/2,H*.44+38)}ctx.restore()}
+let last=performance.now();function loop(now){let dt=(now-last)/1000;last=now;update(dt);ctx.save();ctx.translate(shake?rand(shake)-shake/2:0,shake?rand(shake)-shake/2:0);drawBg(now);drawBoss();drawBird();drawProjectiles();drawUI();ctx.restore();if(flash>0){ctx.fillStyle=`rgba(255,180,100,${flash})`;ctx.fillRect(0,0,W,H)}drawOverlay();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+// Keep boss health and win progression tied to evading attacks: knock boss down through ember proximity hits
+setInterval(()=>{if(state==='play'){// a surviving Ember born, striking the Warden while passing near his side
+ if(bird.x>boss.x-95&&bird.x<boss.x-45&&bird.y>boss.y-70&&bird.y<boss.y+70){boss.hp-=1.2;if(boss.hp<=0){boss.hp=0;victory()}}}},250);
+</script></body></html>
